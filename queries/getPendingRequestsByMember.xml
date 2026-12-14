@@ -1,0 +1,12 @@
+<query id="getPendingRequestsByMember" action="select">
+	<tables><table name="deviceauth_requests" /></tables>
+	<columns><column name="*" /></columns>
+	<conditions>
+		<condition operation="equal" column="member_srl" var="member_srl" filter="number" notnull="notnull" />
+		<condition operation="equal" column="status" default="pending" pipe="and" />
+		<condition operation="more" column="expires_at" var="now_ts" filter="number" notnull="notnull" pipe="and" />
+	</conditions>
+	<navigation>
+		<index var="sort_index" default="request_srl" order="desc" />
+	</navigation>
+</query>

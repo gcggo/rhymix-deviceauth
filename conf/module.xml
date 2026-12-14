@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<module>
+	<actions>
+		<action name="dispDeviceauthPending" type="view" />
+		<action name="dispDeviceauthDevices" type="view" />
+
+		<action name="getDeviceauthCheckStatus" type="controller" method="GET|POST" />
+		<action name="procDeviceauthCompleteLogin" type="controller" method="POST" />
+		<action name="getDeviceauthPendingForMe" type="controller" method="GET|POST" />
+		<action name="procDeviceauthApprove" type="controller" method="POST" />
+		<action name="procDeviceauthDeny" type="controller" method="POST" />
+		<action name="procDeviceauthDeleteDevice" type="controller" method="POST" />
+		<action name="procDeviceauthRenameDevice" type="controller" method="POST" />
+
+		<action name="dispDeviceauthAdminList" type="view" admin_index="true" menu_name="deviceauth" menu_index="true" />
+		<action name="procDeviceauthAdminResetUser" type="controller" method="POST" />
+		<action name="procDeviceauthAdminDeleteDevice" type="controller" method="POST" />
+		<action name="procDeviceauthAdminSaveConfig" type="controller" method="POST" />
+	</actions>
+</module>

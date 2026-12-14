@@ -1,0 +1,19 @@
+<query id="insertRequest" action="insert">
+	<tables><table name="deviceauth_requests" /></tables>
+	<columns>
+		<column name="request_srl" var="request_srl" filter="number" notnull="notnull" />
+		<column name="member_srl" var="member_srl" filter="number" notnull="notnull" />
+		<column name="request_token_hash" var="request_token_hash" notnull="notnull" />
+		<column name="verify_code" var="verify_code" notnull="notnull" />
+		<column name="device_name" var="device_name" notnull="notnull" />
+		<column name="user_agent" var="user_agent" default="" />
+		<column name="ipaddress" var="ipaddress" default="" />
+		<column name="keep_signed" var="keep_signed" default="N" />
+		<column name="return_url" var="return_url" default="" />
+		<column name="status" var="status" default="pending" />
+		<column name="remember_device" var="remember_device" default="Y" />
+		<column name="approved_by_device_srl" var="approved_by_device_srl" filter="number" default="0" />
+		<column name="expires_at" var="expires_at" filter="number" notnull="notnull" />
+		<column name="regdate" var="regdate" default="curdate()" />
+	</columns>
+</query>

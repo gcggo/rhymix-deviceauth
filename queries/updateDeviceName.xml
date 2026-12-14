@@ -1,0 +1,10 @@
+<query id="updateDeviceName" action="update">
+	<tables><table name="deviceauth_devices" /></tables>
+	<columns>
+		<column name="device_name" var="device_name" notnull="notnull" />
+	</columns>
+	<conditions>
+		<condition operation="equal" column="device_srl" var="device_srl" filter="number" notnull="notnull" />
+		<condition operation="equal" column="member_srl" var="member_srl" filter="number" notnull="notnull" pipe="and" />
+	</conditions>
+</query>

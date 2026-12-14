@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<module version="0.2">
+	<title xml:lang="ko">기기 인증 보안 (Device Auth)</title>
+	<title xml:lang="en">Device Auth</title>
+	<description xml:lang="ko">첫 로그인 기기를 신뢰 기기로 자동 등록하고, 미등록 기기 로그인 시 기존 신뢰 기기에서 승인(신뢰 기기 등록 또는 1회 허용) 후 로그인하도록 보호하는 모듈입니다.</description>
+	<description xml:lang="en">Registers the first login device as trusted and requires approval from an existing trusted device before allowing login on unregistered devices.</description>
+	<version>1.0.0</version>
+	<date>2026-12-13</date>
+	<category>member</category>
+	<author email_address="" link="https://github.com/gcggo/rhymix-deviceauth">
+		<name xml:lang="ko">gcggo</name>
+	</author>
+</module>

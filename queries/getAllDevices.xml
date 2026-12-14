@@ -1,0 +1,7 @@
+<query id="getAllDevices" action="select">
+	<tables><table name="deviceauth_devices" /></tables>
+	<columns><column name="*" /></columns>
+	<navigation>
+		<index var="sort_index" default="last_seen" order="desc" />
+	</navigation>
+</query>

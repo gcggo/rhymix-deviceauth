@@ -1,0 +1,97 @@
+<div class="x_page-header">
+	<h1>기기 인증 보안 — 회원별 등록 기기 현황</h1>
+</div>
+
+<form action="./" method="post" class="x_form-horizontal" style="margin-bottom:22px">
+	<input type="hidden" name="module" value="deviceauth" />
+	<input type="hidden" name="act" value="procDeviceauthAdminSaveConfig" />
+	<div class="x_control-group">
+		<label class="x_control-label" for="da_skin">모듈 스킨</label>
+		<div class="x_controls">
+			<select id="da_skin" name="skin">
+				<option loop="$da_skins => $sk" value="{$sk}" selected="selected"|cond="$da_skin == $sk">{$sk}</option>
+			</select>
+			<button type="submit" class="x_btn x_btn-primary" style="margin-left:6px">저장</button>
+			<p class="x_help-block">기본 스킨(default)은 Rhymix 표준 테마에 맞춰 구성되어 있습니다.</p>
+		</div>
+	</div>
+</form>
+
+<!--// 회원별 필터 및 검색 바 -->
+<form action="./" method="get" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:18px;padding:12px 14px;background:#f8f9fa;border:1px solid #e1e4e8;border-radius:6px">
+	<input type="hidden" name="module" value="admin" />
+	<input type="hidden" name="act" value="dispDeviceauthAdminList" />
+	<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+		<select name="filter_member" onchange="this.form.submit()" style="margin:0">
+			<option value="0">전체 회원 ({$da_total_members}명 · 총 {$da_total_devices}대)</option>
+			<option loop="$da_all_members => $am" value="{$am->member_srl}" selected="selected"|cond="$da_filter_member == $am->member_srl">
+				{$am->nick_name}<!--@if($am->email_address)--> ({$am->email_address})<!--@end--> — {$am->device_count}대
+			</option>
+		</select>
+		<input type="search" name="search_keyword" value="{$da_search_keyword}" placeholder="닉네임, 이메일, 기기명, IP 검색..." style="margin:0;width:230px" />
+		<button type="submit" class="x_btn">조회</button>
+		<a cond="$da_filter_member > 0 || $da_search_keyword !== ''" href="{getUrl('', 'module', 'admin', 'act', 'dispDeviceauthAdminList')}" class="x_btn">초기화</a>
+	</div>
+	<div style="font-size:12.5px;color:#666">
+		표시 중: <strong>{count($da_member_groups)}</strong>명
+	</div>
+</form>
+
+<div cond="!count($da_member_groups)" style="padding:32px;text-align:center;border:1px solid #e1e4e8;border-radius:6px;background:#fff;color:#666">
+	조건에 해당하는 등록 기기가 없습니다.
+</div>
+
+<!--// 회원별 그룹 카드 -->
+<div loop="$da_member_groups => $g" style="margin-bottom:20px;border:1px solid #d9dee3;border-radius:6px;overflow:hidden;background:#fff">
+	<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 16px;background:#f6f8fa;border-bottom:1px solid #e1e4e8">
+		<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+			<strong style="font-size:15px;color:#222">{$g->nick_name}</strong>
+			<span cond="$g->user_id" style="font-size:12.5px;color:#555">({$g->user_id})</span>
+			<span cond="$g->email_address" style="font-size:12.5px;color:#777">{$g->email_address}</span>
+			<span class="x_label x_label-info" style="margin-left:4px">등록 기기 {count($g->devices)}대</span>
+		</div>
+		<form action="./" method="post" style="margin:0" onsubmit="return confirm('{$g->nick_name} 회원의 모든 등록 기기를 초기화할까요?');">
+			<input type="hidden" name="module" value="deviceauth" />
+			<input type="hidden" name="act" value="procDeviceauthAdminResetUser" />
+			<input type="hidden" name="member_srl" value="{$g->member_srl}" />
+			<button type="submit" class="x_btn x_btn-mini x_btn-danger">이 회원 전체 기기 초기화</button>
+		</form>
+	</div>
+
+	<table class="x_table x_table-striped x_table-hover" style="margin:0;border:none">
+		<thead>
+			<tr>
+				<th>기기 이름</th>
+				<th style="width:90px">구분</th>
+				<th style="width:135px">접속 IP</th>
+				<th style="width:155px">등록 일시</th>
+				<th style="width:155px">최근 접속 일시</th>
+				<th style="width:85px;text-align:center">관리</th>
+			</tr>
+		</thead>
+		<tbody>
+			<tr loop="$g->devices => $d">
+				<td><strong>{$d->device_name}</strong></td>
+				<td>
+					<!--@if($d->is_primary == 'Y')-->
+						<span class="x_label x_label-info">대표 기기</span>
+					<!--@else-->
+						<span class="x_label">신뢰 기기</span>
+					<!--@end-->
+				</td>
+				<td>{$d->ipaddress}</td>
+				<td>{zdate($d->regdate, 'Y-m-d H:i:s')}</td>
+				<td>{zdate($d->last_seen, 'Y-m-d H:i:s')}</td>
+				<td style="text-align:center">
+					<form action="./" method="post" style="margin:0" onsubmit="return confirm('이 기기({$d->device_name})의 등록을 삭제할까요?');">
+						<input type="hidden" name="module" value="deviceauth" />
+						<input type="hidden" name="act" value="procDeviceauthAdminDeleteDevice" />
+						<input type="hidden" name="member_srl" value="{$d->member_srl}" />
+						<input type="hidden" name="device_srl" value="{$d->device_srl}" />
+						<button type="submit" class="x_btn x_btn-mini">삭제</button>
+					</form>
+				</td>
+			</tr>
+		</tbody>
+	</table>
+</div>

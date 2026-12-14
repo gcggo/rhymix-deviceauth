@@ -1,0 +1,144 @@
+<config autoescape="on" />
+<load target="./css/deviceauth.css" />
+
+<div class="da-wrap da-skin-default" id="daPendingApp" data-status="{$da_status ?? 'none'}" data-remaining="{$da_remaining ?? 0}">
+	<!--@if(!$da_req)-->
+		<div class="da-card">
+			<span class="da-kicker">기기 인증</span>
+			<h1 class="da-title">대기 중인 기기 인증이 없습니다</h1>
+			<p class="da-desc">인증 요청이 만료되었거나 이미 처리되었습니다. 다시 로그인해 주세요.</p>
+			<div class="da-actions">
+				<a href="{getUrl('', 'act', 'dispMemberLoginForm')}" class="da-btn da-btn-primary">로그인 화면으로</a>
+				<a href="{getUrl('')}" class="da-btn da-btn-ghost">홈으로</a>
+			</div>
+		</div>
+	<!--@else-->
+		<div class="da-card" id="daPendingCard">
+			<span class="da-kicker">새 기기 로그인 확인</span>
+			<h1 class="da-title" id="daPendingTitle">새 기기 로그인 승인 대기 중</h1>
+			<p class="da-desc" id="daPendingDesc">
+				등록된 기존 신뢰 기기에서 로그인 요청을 승인해 주세요.<br />
+				기존 기기에 표시되는 <strong>6자리 확인 코드</strong>와 아래 번호가 같은지 확인하세요.
+			</p>
+
+			<div class="da-code-box" id="daCodeBox">
+				<span class="da-code-label">확인 코드</span>
+				<strong class="da-code-value">{$da_code}</strong>
+			</div>
+
+			<div class="da-status-row" id="daStatusRow">
+				<span class="da-pulse" aria-hidden="true"></span>
+				<span id="daStatusText">기존 기기의 승인을 기다리는 중...</span>
+				<strong class="da-timer" id="daTimer">05:00</strong>
+			</div>
+
+			<div class="da-meta-box">
+				<div><span>계정</span><strong>{$da_nick}</strong></div>
+				<div><span>요청 기기</span><strong>{$da_req->device_name}</strong></div>
+				<div><span>접속 IP</span><strong>{$da_req->ipaddress}</strong></div>
+			</div>
+
+			<div class="da-actions">
+				<a href="{getUrl('', 'act', 'dispMemberLoginForm')}" class="da-btn da-btn-ghost">로그인 취소</a>
+			</div>
+		</div>
+	<!--@end-->
+</div>
+
+<script cond="$da_req">
+(function () {
+	'use strict';
+	document.addEventListener('DOMContentLoaded', function () {
+		var app = document.getElementById('daPendingApp');
+		if (!app) return;
+
+		var status = app.getAttribute('data-status') || 'pending';
+		var remaining = parseInt(app.getAttribute('data-remaining') || '0', 10);
+		var titleEl = document.getElementById('daPendingTitle');
+		var descEl = document.getElementById('daPendingDesc');
+		var statusRow = document.getElementById('daStatusRow');
+		var statusText = document.getElementById('daStatusText');
+		var timerEl = document.getElementById('daTimer');
+		var done = false;
+
+		function formatTime(sec) {
+			var s = Math.max(0, sec);
+			var m = String(Math.floor(s / 60)).padStart(2, '0');
+			var r = String(s % 60).padStart(2, '0');
+			return m + ':' + r;
+		}
+
+		function showFinal(isError, title, desc) {
+			done = true;
+			if (titleEl) titleEl.textContent = title;
+			if (descEl) descEl.innerHTML = desc;
+			if (statusRow) statusRow.classList.add(isError ? 'is-error' : 'is-success');
+			if (statusText) statusText.textContent = title;
+		}
+
+		function completeLogin() {
+			if (done) return;
+			done = true;
+			if (statusText) statusText.textContent = '승인 확인! 로그인을 완료하는 중...';
+			if (window.Rhymix && typeof window.Rhymix.ajax === 'function') {
+				window.Rhymix.ajax('deviceauth.procDeviceauthCompleteLogin', {}, function (ret) {
+					if (ret && ret.error && ret.error !== 0) {
+						showFinal(true, '로그인 완료 실패', ret.message || '다시 로그인해 주세요.');
+						return;
+					}
+					window.location.href = (ret && ret.redirect_url) ? ret.redirect_url : '/';
+				});
+			}
+		}
+
+		function updateTimer() {
+			if (timerEl) timerEl.textContent = formatTime(remaining);
+			if (remaining <= 0 && !done && status === 'pending') {
+				showFinal(true, '인증 시간이 만료되었습니다', '5분 내에 승인되지 않아 요청이 만료되었습니다. 다시 로그인해 주세요.');
+			}
+		}
+
+		if (status === 'approved') {
+			completeLogin();
+			return;
+		}
+		if (status === 'denied') {
+			showFinal(true, '로그인이 거절되었습니다', '기존 신뢰 기기에서 이번 로그인 요청을 거절했습니다.');
+			return;
+		}
+		if (status === 'expired' || remaining <= 0) {
+			showFinal(true, '인증 시간이 만료되었습니다', '다시 로그인을 시도해 주세요.');
+			return;
+		}
+
+		updateTimer();
+		var tick = setInterval(function () {
+			if (done) { clearInterval(tick); return; }
+			remaining = Math.max(0, remaining - 1);
+			updateTimer();
+		}, 1000);
+
+		var poll = setInterval(function () {
+			if (done) { clearInterval(poll); return; }
+			if (!window.Rhymix || typeof window.Rhymix.ajax !== 'function') return;
+			window.Rhymix.ajax('deviceauth.getDeviceauthCheckStatus', {}, function (ret) {
+				if (!ret || done) return;
+				if (typeof ret.remaining === 'number') remaining = ret.remaining;
+				if (ret.status === 'approved') {
+					clearInterval(poll);
+					clearInterval(tick);
+					completeLogin();
+				} else if (ret.status === 'denied') {
+					clearInterval(poll);
+					clearInterval(tick);
+					showFinal(true, '로그인이 거절되었습니다', '기존 신뢰 기기에서 이번 로그인 요청을 거절했습니다.');
+				} else if (ret.status === 'expired' || ret.status === 'none') {
+					clearInterval(poll);
+					clearInterval(tick);
+					showFinal(true, '인증 시간이 만료되었습니다', '다시 로그인을 시도해 주세요.');
+				}
+			});
+		}, 2000);
+	});
+})();
+</script>

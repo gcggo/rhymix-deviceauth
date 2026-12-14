@@ -1,0 +1,8 @@
+<query id="getDeviceByToken" action="select">
+	<tables><table name="deviceauth_devices" /></tables>
+	<columns><column name="*" /></columns>
+	<conditions>
+		<condition operation="equal" column="member_srl" var="member_srl" filter="number" notnull="notnull" />
+		<condition operation="equal" column="token_hash" var="token_hash" notnull="notnull" pipe="and" />
+	</conditions>
+</query>

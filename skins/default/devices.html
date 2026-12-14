@@ -1,0 +1,137 @@
+<config autoescape="on" />
+<load target="./css/deviceauth.css" />
+
+<div class="da-devices-wrap da-skin-default" id="daDevicesApp">
+	<div class="da-page-head">
+		<span class="da-kicker">계정 보안</span>
+		<h1 class="da-title">등록 기기 관리</h1>
+		<p class="da-desc">
+			등록된 신뢰 기기에서 새 기기의 로그인 요청을 승인하거나 거절할 수 있습니다.
+		</p>
+	</div>
+
+	<div class="da-notice-banner" cond="!$da_is_trusted">
+		현재 브라우저는 <strong>1회성 승인 세션</strong>으로 로그인되어 있습니다. 새 기기 승인 및 기기 관리는 등록된 신뢰 기기에서만 가능합니다.
+	</div>
+
+	<!--// 대기 중인 로그인 요청 -->
+	<section class="da-section" cond="$da_is_trusted && count($da_pending_list)">
+		<h2 class="da-section-title">승인 대기 중인 새 기기 요청</h2>
+		<div class="da-req-list">
+			<div class="da-req-card" loop="$da_pending_list => $req" data-req-srl="{$req['request_srl']}">
+				<div class="da-req-top">
+					<div>
+						<strong class="da-req-device">{$req['device_name']}</strong>
+						<span class="da-req-meta">IP {$req['ipaddress']} · {$req['regdate']}</span>
+					</div>
+					<span class="da-req-code">{$req['verify_code']}</span>
+				</div>
+				<div class="da-req-foot">
+					<label class="da-remember-chk">
+						<input type="checkbox" class="da-remember-input" checked="checked" />
+						<span>이 기기도 신뢰 기기로 등록</span>
+					</label>
+					<div class="da-req-btns">
+						<button type="button" class="da-btn da-btn-danger da-btn-sm" data-act-deny="{$req['request_srl']}">거절</button>
+						<button type="button" class="da-btn da-btn-primary da-btn-sm" data-act-approve="{$req['request_srl']}">승인하기</button>
+					</div>
+				</div>
+			</div>
+		</div>
+	</section>
+
+	<!--// 등록된 기기 목록 -->
+	<section class="da-section">
+		<h2 class="da-section-title">등록된 신뢰 기기 ({count($da_devices)}대)</h2>
+		<div class="da-device-list">
+			<div class="da-device-item <!--@if($d->device_srl == $da_current_srl)-->is-current<!--@end-->" loop="$da_devices => $d" data-device-srl="{$d->device_srl}">
+				<div class="da-device-main">
+					<div class="da-device-name-row">
+						<strong class="da-device-name">{$d->device_name}</strong>
+						<span class="da-badge is-primary" cond="$d->is_primary == 'Y'">대표 기기</span>
+						<span class="da-badge is-current" cond="$d->device_srl == $da_current_srl">현재 기기</span>
+					</div>
+					<div class="da-device-meta">
+						<span>IP {$d->ipaddress}</span>
+						<span>·</span>
+						<span>최근 접속 {zdate($d->last_seen, 'Y.m.d H:i')}</span>
+						<span>·</span>
+						<span>등록 일시 {zdate($d->regdate, 'Y.m.d H:i')}</span>
+					</div>
+				</div>
+				<div class="da-device-actions" cond="$da_is_trusted">
+					<button type="button" class="da-btn da-btn-ghost da-btn-sm" data-act-rename="{$d->device_srl}" data-cur-name="{$d->device_name}">이름 변경</button>
+					<button type="button" class="da-btn da-btn-danger da-btn-sm" data-act-del="{$d->device_srl}" data-is-self="<!--@if($d->device_srl == $da_current_srl)-->1<!--@else-->0<!--@end-->">삭제</button>
+				</div>
+			</div>
+		</div>
+	</section>
+</div>
+
+<script>
+(function () {
+	'use strict';
+	document.addEventListener('DOMContentLoaded', function () {
+		var app = document.getElementById('daDevicesApp');
+		if (!app) return;
+
+		app.addEventListener('click', function (e) {
+			var approveBtn = e.target.closest('[data-act-approve]');
+			if (approveBtn) {
+				var card = approveBtn.closest('.da-req-card');
+				var chk = card ? card.querySelector('.da-remember-input') : null;
+				var remember = (chk && !chk.checked) ? 'N' : 'Y';
+				window.Rhymix.ajax('deviceauth.procDeviceauthApprove', {
+					request_srl: approveBtn.getAttribute('data-act-approve'),
+					remember_device: remember
+				}, function (ret) {
+					if (ret && ret.error && ret.error !== 0) { alert(ret.message); return; }
+					window.location.reload();
+				});
+				return;
+			}
+
+			var denyBtn = e.target.closest('[data-act-deny]');
+			if (denyBtn) {
+				window.Rhymix.ajax('deviceauth.procDeviceauthDeny', {
+					request_srl: denyBtn.getAttribute('data-act-deny')
+				}, function (ret) {
+					if (ret && ret.error && ret.error !== 0) { alert(ret.message); return; }
+					window.location.reload();
+				});
+				return;
+			}
+
+			var renameBtn = e.target.closest('[data-act-rename]');
+			if (renameBtn) {
+				var cur = renameBtn.getAttribute('data-cur-name') || '';
+				var next = prompt('새 기기 이름을 입력하세요:', cur);
+				if (!next || !next.trim()) return;
+				window.Rhymix.ajax('deviceauth.procDeviceauthRenameDevice', {
+					device_srl: renameBtn.getAttribute('data-act-rename'),
+					device_name: next.trim()
+				}, function (ret) {
+					if (ret && ret.error && ret.error !== 0) { alert(ret.message); return; }
+					window.location.reload();
+				});
+				return;
+			}
+
+			var delBtn = e.target.closest('[data-act-del]');
+			if (delBtn) {
+				var isSelf = delBtn.getAttribute('data-is-self') === '1';
+				var msg = isSelf
+					? '현재 사용 중인 기기를 삭제하면 다음 로그인 시 다시 인증이 필요합니다. 삭제할까요?'
+					: '이 기기의 신뢰 등록을 해제할까요?';
+				if (!confirm(msg)) return;
+				window.Rhymix.ajax('deviceauth.procDeviceauthDeleteDevice', {
+					device_srl: delBtn.getAttribute('data-act-del')
+				}, function (ret) {
+					if (ret && ret.error && ret.error !== 0) { alert(ret.message); return; }
+					window.location.reload();
+				});
+			}
+		});
+	});
+})();
+</script>

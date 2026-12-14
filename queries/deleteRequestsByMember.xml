@@ -1,0 +1,6 @@
+<query id="deleteRequestsByMember" action="delete">
+	<tables><table name="deviceauth_requests" /></tables>
+	<conditions>
+		<condition operation="equal" column="member_srl" var="member_srl" filter="number" notnull="notnull" />
+	</conditions>
+</query>

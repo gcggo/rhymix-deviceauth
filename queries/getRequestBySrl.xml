@@ -1,0 +1,8 @@
+<query id="getRequestBySrl" action="select">
+	<tables><table name="deviceauth_requests" /></tables>
+	<columns><column name="*" /></columns>
+	<conditions>
+		<condition operation="equal" column="request_srl" var="request_srl" filter="number" notnull="notnull" />
+		<condition operation="equal" column="member_srl" var="member_srl" filter="number" notnull="notnull" pipe="and" />
+	</conditions>
+</query>

@@ -1,0 +1,11 @@
+<query id="getDevicesByMember" action="select">
+	<tables><table name="deviceauth_devices" /></tables>
+	<columns><column name="*" /></columns>
+	<conditions>
+		<condition operation="equal" column="member_srl" var="member_srl" filter="number" notnull="notnull" />
+	</conditions>
+	<navigation>
+		<index var="sort_index" default="is_primary" order="desc" />
+		<index var="sort_index2" default="last_seen" order="desc" />
+	</navigation>
+</query>

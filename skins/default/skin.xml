@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<skin version="0.2">
+	<title xml:lang="ko">Rhymix 기본 스킨</title>
+	<title xml:lang="en">Rhymix Default</title>
+	<description xml:lang="ko">Rhymix 기본 레이아웃(xedition/default) 및 다크모드와 자연스럽게 어우러지는 신뢰 기기 인증 스킨입니다.</description>
+	<description xml:lang="en">Standard device authentication skin designed for default Rhymix layouts and dark mode.</description>
+	<version>1.0.0</version>
+	<date>2026-12-13</date>
+	<author email_address="" link="https://github.com/gcggo">
+		<name xml:lang="ko">gcggo</name>
+		<name xml:lang="en">gcggo</name>
+	</author>
+	<license link="https://www.gnu.org/licenses/old-licenses/gpl-2.0.html">GPLv2</license>
+</skin>

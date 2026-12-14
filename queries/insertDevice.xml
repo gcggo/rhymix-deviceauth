@@ -1,0 +1,14 @@
+<query id="insertDevice" action="insert">
+	<tables><table name="deviceauth_devices" /></tables>
+	<columns>
+		<column name="device_srl" var="device_srl" filter="number" notnull="notnull" />
+		<column name="member_srl" var="member_srl" filter="number" notnull="notnull" />
+		<column name="token_hash" var="token_hash" notnull="notnull" />
+		<column name="device_name" var="device_name" notnull="notnull" />
+		<column name="user_agent" var="user_agent" default="" />
+		<column name="ipaddress" var="ipaddress" default="" />
+		<column name="is_primary" var="is_primary" default="N" />
+		<column name="last_seen" var="last_seen" default="curdate()" />
+		<column name="regdate" var="regdate" default="curdate()" />
+	</columns>
+</query>

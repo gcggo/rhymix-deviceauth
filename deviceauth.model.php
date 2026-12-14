@@ -1,0 +1,240 @@
+<?php
+
+class DeviceauthModel extends Deviceauth
+{
+	public const DEVICE_COOKIE = 'rx_da_device_token';
+	public const PENDING_COOKIE = 'rx_da_pending_token';
+	public const REQUEST_TTL = 300; // 5 minutes
+
+	public static function getStatusFlagPath(int $member_srl): string
+	{
+		$salt = (string)(config('crypto.authentication_key') ?: __DIR__);
+		$key = substr(hash('sha256', 'da_flag:' . $member_srl . ':' . $salt), 0, 16);
+		return \RX_BASEDIR . 'files/cache/deviceauth/s_' . $key . '.json';
+	}
+
+	public static function getStatusFlagUrl(int $member_srl): string
+	{
+		$salt = (string)(config('crypto.authentication_key') ?: __DIR__);
+		$key = substr(hash('sha256', 'da_flag:' . $member_srl . ':' . $salt), 0, 16);
+		return '/files/cache/deviceauth/s_' . $key . '.json';
+	}
+
+	public function syncStatusFlag(int $member_srl): string
+	{
+		$dir = \RX_BASEDIR . 'files/cache/deviceauth';
+		if (!is_dir($dir))
+		{
+			@mkdir($dir, 0755, true);
+		}
+		$pending = $this->getPendingRequestsForMember($member_srl);
+		$max_exp = 0;
+		foreach ($pending as $p)
+		{
+			$exp = time() + (int)$p['remaining'];
+			if ($exp > $max_exp)
+			{
+				$max_exp = $exp;
+			}
+		}
+		$path = self::getStatusFlagPath($member_srl);
+		@file_put_contents($path, json_encode(['p' => $max_exp]), LOCK_EX);
+		return self::getStatusFlagUrl($member_srl);
+	}
+
+	public function ensureStatusFlagFile(int $member_srl): string
+	{
+		$path = self::getStatusFlagPath($member_srl);
+		if (!file_exists($path))
+		{
+			return $this->syncStatusFlag($member_srl);
+		}
+		return self::getStatusFlagUrl($member_srl);
+	}
+
+	public static function parseDeviceName(?string $ua = null): string
+	{
+		$ua = (string)($ua ?? ($_SERVER['HTTP_USER_AGENT'] ?? ''));
+		$os = 'Unknown OS';
+		if (stripos($ua, 'iPhone') !== false) $os = 'iPhone';
+		elseif (stripos($ua, 'iPad') !== false) $os = 'iPad';
+		elseif (stripos($ua, 'Android') !== false) $os = 'Android';
+		elseif (stripos($ua, 'Macintosh') !== false || stripos($ua, 'Mac OS X') !== false) $os = 'macOS';
+		elseif (stripos($ua, 'Windows') !== false) $os = 'Windows';
+		elseif (stripos($ua, 'Linux') !== false) $os = 'Linux';
+
+		$browser = 'Browser';
+		if (stripos($ua, 'Edg/') !== false || stripos($ua, 'Edge/') !== false) $browser = 'Edge';
+		elseif (stripos($ua, 'Whale/') !== false) $browser = 'Whale';
+		elseif (stripos($ua, 'SamsungBrowser') !== false) $browser = 'Samsung Internet';
+		elseif (stripos($ua, 'KAKAOTALK') !== false) $browser = 'KakaoTalk';
+		elseif (stripos($ua, 'NAVER') !== false) $browser = 'Naver App';
+		elseif (stripos($ua, 'Chrome/') !== false || stripos($ua, 'CriOS/') !== false) $browser = 'Chrome';
+		elseif (stripos($ua, 'Firefox/') !== false || stripos($ua, 'FxiOS/') !== false) $browser = 'Firefox';
+		elseif (stripos($ua, 'Safari/') !== false) $browser = 'Safari';
+
+		return $os . ' · ' . $browser;
+	}
+
+	public static function hashToken(string $raw): string
+	{
+		return hash('sha256', $raw);
+	}
+
+	public static function setSecureCookie(string $name, string $value, int $ttl): void
+	{
+		$secure = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (defined('RX_SSL') && RX_SSL);
+		setcookie($name, $value, [
+			'expires' => $ttl > 0 ? (time() + $ttl) : (time() - 3600),
+			'path' => '/',
+			'secure' => $secure,
+			'httponly' => true,
+			'samesite' => 'Lax',
+		]);
+		if ($ttl > 0)
+		{
+			$_COOKIE[$name] = $value;
+		}
+		else
+		{
+			unset($_COOKIE[$name]);
+		}
+	}
+
+	public static function getRawDeviceToken(): string
+	{
+		return trim((string)($_COOKIE[self::DEVICE_COOKIE] ?? ''));
+	}
+
+	public static function getRawPendingToken(): string
+	{
+		return trim((string)($_COOKIE[self::PENDING_COOKIE] ?? ''));
+	}
+
+	public function getMemberDevices(int $member_srl): array
+	{
+		self::ensureTables();
+		$args = new stdClass();
+		$args->member_srl = $member_srl;
+		$out = executeQueryArray('deviceauth.getDevicesByMember', $args);
+		return $out->toBool() && !empty($out->data) ? $out->data : [];
+	}
+
+	public function getCurrentTrustedDevice(int $member_srl): ?object
+	{
+		$raw = self::getRawDeviceToken();
+		if ($raw === '' || strlen($raw) < 32)
+		{
+			return null;
+		}
+		self::ensureTables();
+		$args = new stdClass();
+		$args->member_srl = $member_srl;
+		$args->token_hash = self::hashToken($raw);
+		$out = executeQuery('deviceauth.getDeviceByToken', $args);
+		if ($out->toBool() && !empty($out->data->device_srl))
+		{
+			return $out->data;
+		}
+		return null;
+	}
+
+	public function registerCurrentDevice(int $member_srl, bool $is_primary = false): object
+	{
+		self::ensureTables();
+		$raw = bin2hex(random_bytes(32));
+		$ua = mb_substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 240, 'UTF-8');
+		$ip = defined('RX_CLIENT_IP') ? \RX_CLIENT_IP : (string)($_SERVER['REMOTE_ADDR'] ?? '');
+
+		$ins = new stdClass();
+		$ins->device_srl = getNextSequence();
+		$ins->member_srl = $member_srl;
+		$ins->token_hash = self::hashToken($raw);
+		$ins->device_name = self::parseDeviceName($ua);
+		$ins->user_agent = $ua;
+		$ins->ipaddress = $ip;
+		$ins->is_primary = $is_primary ? 'Y' : 'N';
+		executeQuery('deviceauth.insertDevice', $ins);
+
+		self::setSecureCookie(self::DEVICE_COOKIE, $raw, 86400 * 365);
+		return $ins;
+	}
+
+	public function touchDevice(int $device_srl): void
+	{
+		$upd = new stdClass();
+		$upd->device_srl = $device_srl;
+		$upd->ipaddress = defined('RX_CLIENT_IP') ? \RX_CLIENT_IP : (string)($_SERVER['REMOTE_ADDR'] ?? '');
+		$upd->user_agent = mb_substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 240, 'UTF-8');
+		executeQuery('deviceauth.updateDeviceSeen', $upd);
+	}
+
+	public function createPendingRequest(int $member_srl, bool $keep_signed, string $return_url): object
+	{
+		self::ensureTables();
+		$raw = bin2hex(random_bytes(32));
+		$code = str_pad((string)random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+		$ua = mb_substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 240, 'UTF-8');
+		$ip = defined('RX_CLIENT_IP') ? \RX_CLIENT_IP : (string)($_SERVER['REMOTE_ADDR'] ?? '');
+
+		$ins = new stdClass();
+		$ins->request_srl = getNextSequence();
+		$ins->member_srl = $member_srl;
+		$ins->request_token_hash = self::hashToken($raw);
+		$ins->verify_code = $code;
+		$ins->device_name = self::parseDeviceName($ua);
+		$ins->user_agent = $ua;
+		$ins->ipaddress = $ip;
+		$ins->keep_signed = $keep_signed ? 'Y' : 'N';
+		$ins->return_url = mb_substr($return_url, 0, 240, 'UTF-8');
+		$ins->status = 'pending';
+		$ins->remember_device = 'Y';
+		$ins->approved_by_device_srl = 0;
+		$ins->expires_at = time() + self::REQUEST_TTL;
+		executeQuery('deviceauth.insertRequest', $ins);
+
+		self::setSecureCookie(self::PENDING_COOKIE, $raw, self::REQUEST_TTL + 60);
+		$this->syncStatusFlag($member_srl);
+		return $ins;
+	}
+
+	public function getCurrentPendingRequest(): ?object
+	{
+		$raw = self::getRawPendingToken();
+		if ($raw === '' || strlen($raw) < 32)
+		{
+			return null;
+		}
+		self::ensureTables();
+		$args = new stdClass();
+		$args->request_token_hash = self::hashToken($raw);
+		$out = executeQuery('deviceauth.getRequestByToken', $args);
+		if ($out->toBool() && !empty($out->data->request_srl))
+		{
+			return $out->data;
+		}
+		return null;
+	}
+
+	public function getPendingRequestsForMember(int $member_srl): array
+	{
+		self::ensureTables();
+		$args = new stdClass();
+		$args->member_srl = $member_srl;
+		$args->now_ts = time();
+		$out = executeQueryArray('deviceauth.getPendingRequestsByMember', $args);
+		$rows = [];
+		foreach ($out->data ?: [] as $r)
+		{
+			$rows[] = [
+				'request_srl' => (int)$r->request_srl,
+				'verify_code' => substr((string)$r->verify_code, 0, 3) . ' ' . substr((string)$r->verify_code, 3, 3),
+				'device_name' => (string)$r->device_name,
+				'ipaddress' => (string)$r->ipaddress,
+				'remaining' => max(0, (int)$r->expires_at - time()),
+				'regdate' => zdate($r->regdate, 'Y.m.d H:i:s'),
+			];
+		}
+		return $rows;
+	}
+}
