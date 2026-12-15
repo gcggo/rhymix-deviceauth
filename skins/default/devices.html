@@ -207,7 +207,6 @@
 				genBtn.disabled = true;
 				window.Rhymix.ajax('deviceauth.procDeviceauthGenerateRecoveryCodes', {}, function (ret) {
 					genBtn.disabled = false;
-					if (ret && ret.error && ret.error !== 0) { alert(ret.message); return; }
 					lastCodes = (ret && Array.isArray(ret.codes)) ? ret.codes : [];
 					if (recCountEl) recCountEl.textContent = String(lastCodes.length);
 					if (recGrid) {
@@ -217,6 +216,9 @@
 					}
 					if (recResult) recResult.hidden = false;
 					genBtn.textContent = '복구 코드 재발급';
+				}, function (err) {
+					genBtn.disabled = false;
+					alert((err && err.message) ? err.message : '복구 코드 발급에 실패했습니다.');
 				});
 			});
 		}

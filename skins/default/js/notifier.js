@@ -87,6 +87,9 @@
 							dismissed[srl] = true;
 							if (card) card.remove();
 							broadcast({ type: 'resolved', srl: srl });
+						}, function (err) {
+							approveBtn.disabled = false;
+							if (err && err.message) alert(err.message);
 						});
 						return;
 					}
@@ -102,6 +105,9 @@
 							dismissed[dsrl] = true;
 							if (dcard) dcard.remove();
 							broadcast({ type: 'resolved', srl: dsrl });
+						}, function (err) {
+							denyBtn.disabled = false;
+							if (err && err.message) alert(err.message);
 						});
 					}
 				});

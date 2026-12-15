@@ -116,11 +116,9 @@
 			if (statusText) statusText.textContent = '승인 확인! 로그인을 완료하는 중...';
 			if (window.Rhymix && typeof window.Rhymix.ajax === 'function') {
 				window.Rhymix.ajax('deviceauth.procDeviceauthCompleteLogin', {}, function (ret) {
-					if (ret && ret.error && ret.error !== 0) {
-						showFinal(true, '로그인 완료 실패', ret.message || '다시 로그인해 주세요.');
-						return;
-					}
 					window.location.href = (ret && ret.redirect_url) ? ret.redirect_url : '/';
+				}, function (err) {
+					showFinal(true, '로그인 완료 실패', (err && err.message) ? err.message : '다시 로그인해 주세요.');
 				});
 			}
 		}
@@ -154,14 +152,14 @@
 				if (!code) { setMsg(recMsg, '복구 코드를 입력해 주세요.', true); return; }
 				recBtn.disabled = true;
 				window.Rhymix.ajax('deviceauth.procDeviceauthVerifyRecoveryCode', { recovery_code: code }, function (ret) {
-					if (ret && ret.error && ret.error !== 0) {
-						recBtn.disabled = false;
-						setMsg(recMsg, ret.message || '복구 코드 인증에 실패했습니다.', true);
-						return;
-					}
 					done = true;
 					setMsg(recMsg, '복구 코드가 확인되었습니다! 로그인하는 중...', false);
 					window.location.href = (ret && ret.redirect_url) ? ret.redirect_url : '/';
+				}, function (err) {
+					recBtn.disabled = false;
+					setMsg(recMsg, (err && err.message) ? err.message : '복구 코드 인증에 실패했습니다.', true);
+					recInput.focus();
+					recInput.select();
 				});
 			};
 			recBtn.addEventListener('click', submitRec);
@@ -180,13 +178,13 @@
 				window.Rhymix.ajax('deviceauth.procDeviceauthSendEmailCode', {}, function (ret) {
 					sendEmailBtn.disabled = false;
 					sendEmailBtn.textContent = '이메일 인증 코드 재발송';
-					if (ret && ret.error && ret.error !== 0) {
-						setMsg(emailMsg, ret.message || '이메일 발송에 실패했습니다.', true);
-						return;
-					}
-					setMsg(emailMsg, ret.message || '인증 코드를 발송했습니다.', false);
+					setMsg(emailMsg, (ret && ret.message) ? ret.message : '인증 코드를 발송했습니다.', false);
 					if (emailVerifyRow) emailVerifyRow.hidden = false;
 					if (emailInput) emailInput.focus();
+				}, function (err) {
+					sendEmailBtn.disabled = false;
+					sendEmailBtn.textContent = '이메일 인증 코드 발송';
+					setMsg(emailMsg, (err && err.message) ? err.message : '이메일 발송에 실패했습니다.', true);
 				});
 			});
 		}
@@ -196,14 +194,14 @@
 				if (!code) { setMsg(emailMsg, '이메일로 받은 6자리 코드를 입력해 주세요.', true); return; }
 				emailBtn.disabled = true;
 				window.Rhymix.ajax('deviceauth.procDeviceauthVerifyEmailCode', { email_code: code }, function (ret) {
-					if (ret && ret.error && ret.error !== 0) {
-						emailBtn.disabled = false;
-						setMsg(emailMsg, ret.message || '인증 코드가 올바르지 않습니다.', true);
-						return;
-					}
 					done = true;
 					setMsg(emailMsg, '이메일 인증 완료! 로그인하는 중...', false);
 					window.location.href = (ret && ret.redirect_url) ? ret.redirect_url : '/';
+				}, function (err) {
+					emailBtn.disabled = false;
+					setMsg(emailMsg, (err && err.message) ? err.message : '인증 코드가 올바르지 않습니다.', true);
+					emailInput.focus();
+					emailInput.select();
 				});
 			};
 			emailBtn.addEventListener('click', submitEmail);
