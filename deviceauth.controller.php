@@ -34,6 +34,10 @@ class DeviceauthController extends Deviceauth
 
 		if ($is_onetime)
 		{
+			if (!Rhymix\Framework\Session::isStarted())
+			{
+				Rhymix\Framework\Session::start(true);
+			}
 			$oModel = getModel('deviceauth');
 			$_SESSION['rx_da_onetime_member'] = $member_srl;
 			$_SESSION['rx_da_onetime_ver'] = $oModel->getStatusVersion($member_srl);
@@ -528,8 +532,9 @@ class DeviceauthController extends Deviceauth
 			return new BaseObject(-1, 'da_invalid_request');
 		}
 
-		$fail_key = 'rx_da_rec_fail_' . (int)$req->request_srl;
-		$fails = (int)($_SESSION[$fail_key] ?? 0);
+		$req_srl = (int)$req->request_srl;
+		$state = $oModel->getRequestState($req_srl);
+		$fails = (int)($state['rec_fails'] ?? 0);
 		if ($fails >= 5)
 		{
 			return new BaseObject(-1, 'da_recovery_locked');
@@ -540,26 +545,28 @@ class DeviceauthController extends Deviceauth
 		if (!$oModel->consumeRecoveryCode($member_srl, $input_code))
 		{
 			$fails++;
-			$_SESSION[$fail_key] = $fails;
+			$state['rec_fails'] = $fails;
+			$oModel->saveRequestState($req_srl, $state);
 			if ($fails >= 5)
 			{
 				$upd = new stdClass();
-				$upd->request_srl = (int)$req->request_srl;
+				$upd->request_srl = $req_srl;
 				$upd->status = 'denied';
 				$upd->remember_device = 'N';
 				$upd->approved_by_device_srl = 0;
 				executeQuery('deviceauth.updateRequestStatus', $upd);
 				$oModel->syncStatusFlag($member_srl, false);
+				$oModel->clearRequestState($req_srl);
 				return new BaseObject(-1, 'da_recovery_locked');
 			}
-			return new BaseObject(-1, 'da_recovery_invalid');
+			return new BaseObject(-1, sprintf('복구 코드가 올바르지 않거나 이미 사용되었습니다. (%d/5회 실패)', $fails));
 		}
 
-		unset($_SESSION[$fail_key]);
+		$oModel->clearRequestState($req_srl);
 
 		// Consume pending request & register recovered device as new Primary Device
 		$upd = new stdClass();
-		$upd->request_srl = (int)$req->request_srl;
+		$upd->request_srl = $req_srl;
 		$upd->status = 'consumed';
 		$upd->remember_device = 'Y';
 		$upd->approved_by_device_srl = 0;
@@ -597,11 +604,21 @@ class DeviceauthController extends Deviceauth
 			return new BaseObject(-1, 'da_invalid_request');
 		}
 
-		$cd_key = 'rx_da_email_cd_' . (int)$req->request_srl;
-		$last_sent = (int)($_SESSION[$cd_key] ?? 0);
+		$req_srl = (int)$req->request_srl;
+		$state = $oModel->getRequestState($req_srl);
+
+		$lock_until = (int)($state['email_lock_until'] ?? 0);
+		if ($lock_until > time())
+		{
+			$wait = $lock_until - time();
+			return new BaseObject(-1, sprintf('인증 코드를 5회 연속 잘못 입력하여 %d초간 정지 중입니다. 잠시 후 다시 시도해 주세요.', $wait));
+		}
+
+		$last_sent = (int)($state['email_sent_at'] ?? 0);
 		if ($last_sent > 0 && (time() - $last_sent) < 60)
 		{
-			return new BaseObject(-1, 'da_email_cooldown');
+			$wait = 60 - (time() - $last_sent);
+			return new BaseObject(-1, sprintf('잠시 후(%d초 뒤) 다시 이메일을 요청해 주세요.', $wait));
 		}
 
 		$member_info = MemberModel::getMemberInfoByMemberSrl((int)$req->member_srl);
@@ -611,13 +628,12 @@ class DeviceauthController extends Deviceauth
 		}
 
 		$code = str_pad((string)random_int(0, 999999), 6, '0', STR_PAD_LEFT);
-		$code_key = 'rx_da_email_code_' . (int)$req->request_srl;
-		$_SESSION[$code_key] = [
-			'hash' => DeviceauthModel::hashToken($req->request_srl . ':' . $code),
-			'expires' => time() + 300,
-			'fails' => 0,
-		];
-		$_SESSION[$cd_key] = time();
+		$state['email_hash'] = DeviceauthModel::hashToken($req_srl . ':' . $code);
+		$state['email_expires'] = time() + 300;
+		$state['email_fails'] = 0;
+		$state['email_sent_at'] = time();
+		$state['email_lock_until'] = 0;
+		$oModel->saveRequestState($req_srl, $state);
 
 		try
 		{
@@ -668,39 +684,47 @@ class DeviceauthController extends Deviceauth
 			return new BaseObject(-1, 'da_invalid_request');
 		}
 
-		$code_key = 'rx_da_email_code_' . (int)$req->request_srl;
-		$stored = $_SESSION[$code_key] ?? null;
-		if (!is_array($stored) || empty($stored['hash']) || (int)($stored['expires'] ?? 0) < time())
+		$req_srl = (int)$req->request_srl;
+		$state = $oModel->getRequestState($req_srl);
+
+		$lock_until = (int)($state['email_lock_until'] ?? 0);
+		if ($lock_until > time())
+		{
+			$wait = $lock_until - time();
+			return new BaseObject(-1, sprintf('인증 코드를 5회 연속 잘못 입력하여 %d초간 정지 중입니다. 잠시 후 다시 시도해 주세요.', $wait));
+		}
+
+		if (empty($state['email_hash']) || (int)($state['email_expires'] ?? 0) < time())
 		{
 			return new BaseObject(-1, 'da_email_invalid');
 		}
 
-		$fails = (int)($stored['fails'] ?? 0);
-		if ($fails >= 5)
-		{
-			return new BaseObject(-1, 'da_recovery_locked');
-		}
-
+		$fails = (int)($state['email_fails'] ?? 0);
 		$digits = preg_replace('/[^0-9]/', '', (string)Context::get('email_code'));
-		$expected = (string)$stored['hash'];
-		$actual = DeviceauthModel::hashToken($req->request_srl . ':' . $digits);
+		$expected = (string)$state['email_hash'];
+		$actual = DeviceauthModel::hashToken($req_srl . ':' . $digits);
 		if (strlen($digits) !== 6 || !hash_equals($expected, $actual))
 		{
-			$stored['fails'] = $fails + 1;
-			$_SESSION[$code_key] = $stored;
-			if ($stored['fails'] >= 5)
+			$fails++;
+			$state['email_fails'] = $fails;
+			if ($fails >= 5)
 			{
-				unset($_SESSION[$code_key]);
-				return new BaseObject(-1, 'da_recovery_locked');
+				$state['email_hash'] = '';
+				$state['email_expires'] = 0;
+				$state['email_fails'] = 0;
+				$state['email_lock_until'] = time() + 60;
+				$oModel->saveRequestState($req_srl, $state);
+				return new BaseObject(-1, '이메일 인증 코드를 5회 연속 잘못 입력하여 60초간 정지되었습니다. 1분 후 코드를 다시 발송해 주세요.');
 			}
-			return new BaseObject(-1, 'da_email_invalid');
+			$oModel->saveRequestState($req_srl, $state);
+			return new BaseObject(-1, sprintf('이메일 인증 코드가 올바르지 않습니다. (%d/5회 실패)', $fails));
 		}
 
-		unset($_SESSION[$code_key], $_SESSION['rx_da_email_cd_' . (int)$req->request_srl]);
+		$oModel->clearRequestState($req_srl);
 
 		$member_srl = (int)$req->member_srl;
 		$upd = new stdClass();
-		$upd->request_srl = (int)$req->request_srl;
+		$upd->request_srl = $req_srl;
 		$upd->status = 'consumed';
 		$upd->remember_device = 'Y';
 		$upd->approved_by_device_srl = 0;

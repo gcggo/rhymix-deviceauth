@@ -71,6 +71,52 @@ class DeviceauthModel extends Deviceauth
 		return self::getStatusFlagUrl($member_srl);
 	}
 
+	private static function getRequestStatePath(int $request_srl): string
+	{
+		$salt = (string)(config('crypto.authentication_key') ?: __DIR__);
+		$key = substr(hash('sha256', 'da_req_state:' . $request_srl . ':' . $salt), 0, 24);
+		return \RX_BASEDIR . 'files/cache/deviceauth/req_' . $key . '.php';
+	}
+
+	public function getRequestState(int $request_srl): array
+	{
+		$path = self::getRequestStatePath($request_srl);
+		if (!file_exists($path))
+		{
+			return [];
+		}
+		if (function_exists('opcache_invalidate'))
+		{
+			@opcache_invalidate($path, true);
+		}
+		$data = @include $path;
+		return is_array($data) ? $data : [];
+	}
+
+	public function saveRequestState(int $request_srl, array $state): void
+	{
+		$dir = \RX_BASEDIR . 'files/cache/deviceauth';
+		if (!is_dir($dir))
+		{
+			@mkdir($dir, 0755, true);
+		}
+		$path = self::getRequestStatePath($request_srl);
+		@file_put_contents($path, "<?php\nreturn " . var_export($state, true) . ";\n", LOCK_EX);
+		if (function_exists('opcache_invalidate'))
+		{
+			@opcache_invalidate($path, true);
+		}
+	}
+
+	public function clearRequestState(int $request_srl): void
+	{
+		$path = self::getRequestStatePath($request_srl);
+		if (file_exists($path))
+		{
+			@unlink($path);
+		}
+	}
+
 	public static function parseDeviceName(?string $ua = null): string
 	{
 		$ua = (string)($ua ?? ($_SERVER['HTTP_USER_AGENT'] ?? ''));
