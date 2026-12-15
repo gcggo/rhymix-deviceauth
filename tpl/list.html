@@ -1,19 +1,69 @@
 <div class="x_page-header">
-	<h1>기기 인증 보안 — 회원별 등록 기기 현황</h1>
+	<h1>기기 인증 보안 — 설정 및 회원별 등록 기기 현황</h1>
 </div>
 
-<form action="./" method="post" class="x_form-horizontal" style="margin-bottom:22px">
+<form action="./" method="post" class="x_form-horizontal" style="margin-bottom:24px;padding-bottom:16px;border-bottom:1px solid #e1e4e8">
 	<input type="hidden" name="module" value="deviceauth" />
 	<input type="hidden" name="act" value="procDeviceauthAdminSaveConfig" />
+
 	<div class="x_control-group">
 		<label class="x_control-label" for="da_skin">모듈 스킨</label>
 		<div class="x_controls">
 			<select id="da_skin" name="skin">
 				<option loop="$da_skins => $sk" value="{$sk}" selected="selected"|cond="$da_skin == $sk">{$sk}</option>
 			</select>
-			<button type="submit" class="x_btn x_btn-primary" style="margin-left:6px">저장</button>
 			<p class="x_help-block">기본 스킨(default)은 Rhymix 표준 테마에 맞춰 구성되어 있습니다.</p>
 		</div>
+	</div>
+
+	<div class="x_control-group">
+		<label class="x_control-label" for="da_enforce_mode">인증 적용 시점 (동작 모드)</label>
+		<div class="x_controls">
+			<select id="da_enforce_mode" name="enforce_mode">
+				<option value="login_only" selected="selected"|cond="$da_cfg->enforce_mode == 'login_only'">로그인 시에만 확인 (기본)</option>
+				<option value="always_verify" selected="selected"|cond="$da_cfg->enforce_mode == 'always_verify'">항상 확인 — 미승인 기존 세션 즉시 승인 요청</option>
+				<option value="always_logout" selected="selected"|cond="$da_cfg->enforce_mode == 'always_logout'">항상 확인 — 미승인 기존 세션 즉시 강제 로그아웃</option>
+			</select>
+			<p class="x_help-block">
+				<strong>항상 확인</strong> 모드에서는 계정에 대표(신뢰) 기기가 1대 이상 등록되어 있으면, 모듈 설치 전부터 이미 로그인되어 있던 다른 브라우저나 삭제된 기기의 세션도 즉시 차단됩니다. (정식으로 '1회만 허용' 승인된 세션은 유지됩니다.)
+			</p>
+		</div>
+	</div>
+
+	<div class="x_control-group">
+		<label class="x_control-label" for="da_protect_primary">대표 기기 보호</label>
+		<div class="x_controls">
+			<select id="da_protect_primary" name="protect_primary">
+				<option value="Y" selected="selected"|cond="$da_cfg->protect_primary == 'Y'">보호함 (대표 기기 본인·관리자만 삭제 및 복구 코드 발급 가능, 권장)</option>
+				<option value="N" selected="selected"|cond="$da_cfg->protect_primary == 'N'">허용 (모든 신뢰 기기에서 삭제 및 복구 코드 발급 가능)</option>
+			</select>
+		</div>
+	</div>
+
+	<div class="x_control-group">
+		<label class="x_control-label" for="da_allow_recovery_codes">1회용 복구 코드</label>
+		<div class="x_controls">
+			<select id="da_allow_recovery_codes" name="allow_recovery_codes">
+				<option value="Y" selected="selected"|cond="$da_cfg->allow_recovery_codes == 'Y'">허용 (기기 분실 시 1회용 복구 코드로 인증 가능, 권장)</option>
+				<option value="N" selected="selected"|cond="$da_cfg->allow_recovery_codes == 'N'">비활성화 (관리자 수동 초기화만 사용)</option>
+			</select>
+			<p class="x_help-block">복구 코드는 발급 시 1회만 표시되며 DB에는 해시값만 저장됩니다.</p>
+		</div>
+	</div>
+
+	<div class="x_control-group">
+		<label class="x_control-label" for="da_allow_email_recovery">이메일 1회용 코드 복구</label>
+		<div class="x_controls">
+			<select id="da_allow_email_recovery" name="allow_email_recovery">
+				<option value="N" selected="selected"|cond="$da_cfg->allow_email_recovery == 'N'">비활성화 (기본 · 외부 메일 탈취 위험 차단)</option>
+				<option value="Y" selected="selected"|cond="$da_cfg->allow_email_recovery == 'Y'">허용 (회원 이메일로 5분 만료 6자리 코드 발송)</option>
+			</select>
+			<p class="x_help-block">사이트 메일 발송 설정이 정상 구성된 경우에만 활성화하세요. (60초 재발송 제한 · 5회 오입력 시 잠금)</p>
+		</div>
+	</div>
+
+	<div class="x_clearfix btnArea">
+		<button type="submit" class="x_btn x_btn-primary x_pull-right">보안 설정 저장</button>
 	</div>
 </form>
 
@@ -50,7 +100,7 @@
 			<span cond="$g->email_address" style="font-size:12.5px;color:#777">{$g->email_address}</span>
 			<span class="x_label x_label-info" style="margin-left:4px">등록 기기 {count($g->devices)}대</span>
 		</div>
-		<form action="./" method="post" style="margin:0" onsubmit="return confirm('{$g->nick_name} 회원의 모든 등록 기기를 초기화할까요?');">
+		<form action="./" method="post" style="margin:0" onsubmit="return confirm('{$g->nick_name} 회원의 모든 등록 기기와 복구 코드를 초기화할까요?');">
 			<input type="hidden" name="module" value="deviceauth" />
 			<input type="hidden" name="act" value="procDeviceauthAdminResetUser" />
 			<input type="hidden" name="member_srl" value="{$g->member_srl}" />

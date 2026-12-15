@@ -6,12 +6,17 @@
 		<span class="da-kicker">계정 보안</span>
 		<h1 class="da-title">등록 기기 관리</h1>
 		<p class="da-desc">
-			등록된 신뢰 기기에서 새 기기의 로그인 요청을 승인하거나 거절할 수 있습니다.
+			등록된 신뢰 기기에서 새 기기의 로그인 요청을 승인하거나 거절할 수 있습니다.<br />
+			기기 분실이나 브라우저 쿠키 삭제에 대비해 <strong>PC·모바일 2대 이상 등록</strong>하거나 아래 <strong>1회용 복구 코드</strong>를 보관해 두세요.
 		</p>
 	</div>
 
 	<div class="da-notice-banner" cond="!$da_is_trusted">
-		현재 브라우저는 <strong>1회성 승인 세션</strong>으로 로그인되어 있습니다. 새 기기 승인 및 기기 관리는 등록된 신뢰 기기에서만 가능합니다.
+		<!--@if($da_is_onetime_verified)-->
+			현재 브라우저는 <strong>1회성 승인 세션</strong>으로 로그인되어 있습니다. 새 기기 승인 및 기기 관리는 등록된 신뢰 기기에서만 가능합니다.
+		<!--@else-->
+			현재 브라우저는 아직 기기 인증을 거치지 않은 <strong>기존 로그인 세션</strong>입니다. 새 기기 승인 및 기기 관리는 등록된 신뢰 기기에서만 가능합니다.
+		<!--@end-->
 	</div>
 
 	<!--// 대기 중인 로그인 요청 -->
@@ -60,8 +65,45 @@
 					</div>
 				</div>
 				<div class="da-device-actions" cond="$da_is_trusted">
+					<button type="button" class="da-btn da-btn-ghost da-btn-sm" cond="$da_is_primary && $d->is_primary != 'Y'" data-act-transfer="{$d->device_srl}" data-dev-name="{$d->device_name}">대표 기기 지정</button>
 					<button type="button" class="da-btn da-btn-ghost da-btn-sm" data-act-rename="{$d->device_srl}" data-cur-name="{$d->device_name}">이름 변경</button>
-					<button type="button" class="da-btn da-btn-danger da-btn-sm" data-act-del="{$d->device_srl}" data-is-self="<!--@if($d->device_srl == $da_current_srl)-->1<!--@else-->0<!--@end-->">삭제</button>
+					<!--@if($d->is_primary == 'Y' && $da_protect_primary && !$da_is_primary)-->
+						<span class="da-protected-tag" title="대표 기기는 대표 기기 본인 또는 관리자만 삭제할 수 있습니다.">보호됨</span>
+					<!--@else-->
+						<button type="button" class="da-btn da-btn-danger da-btn-sm" data-act-del="{$d->device_srl}" data-is-self="<!--@if($d->device_srl == $da_current_srl)-->1<!--@else-->0<!--@end-->">삭제</button>
+					<!--@end-->
+				</div>
+			</div>
+		</div>
+	</section>
+
+	<!--// 1회용 복구 코드 관리 -->
+	<section class="da-section" cond="$da_allow_recovery_codes && $da_is_trusted">
+		<h2 class="da-section-title">기기 분실 대비 · 1회용 복구 코드</h2>
+		<div class="da-recovery-box">
+			<div class="da-recovery-head">
+				<div>
+					<strong>남은 미사용 복구 코드: <span id="daRecCount">{$da_recovery_count}</span>개</strong>
+					<p class="da-recovery-sub">
+						모든 신뢰 기기를 분실했거나 브라우저 쿠키가 삭제되었을 때 로그인할 수 있는 1회용 코드입니다.
+						<!--@if(!$da_can_manage_recovery)-->
+							<br /><em>복구 코드 발급 및 재발급은 대표 기기에서만 가능합니다.</em>
+						<!--@end-->
+					</p>
+				</div>
+				<button type="button" class="da-btn da-btn-primary da-btn-sm" id="daGenRecoveryBtn" cond="$da_can_manage_recovery">
+					<!--@if($da_recovery_count > 0)-->복구 코드 재발급<!--@else-->복구 코드 발급<!--@end-->
+				</button>
+			</div>
+
+			<div class="da-recovery-result" id="daRecResult" hidden="hidden">
+				<p class="da-recovery-warn">
+					<strong>주의:</strong> 아래 복구 코드는 <strong>지금 이 화면에서만 1회 표시</strong>됩니다. 안전한 곳에 복사하거나 파일로 저장해 두세요.
+				</p>
+				<div class="da-recovery-grid" id="daRecGrid"></div>
+				<div class="da-recovery-actions">
+					<button type="button" class="da-btn da-btn-ghost da-btn-sm" id="daCopyRecBtn">전체 복사</button>
+					<button type="button" class="da-btn da-btn-ghost da-btn-sm" id="daDownloadRecBtn">.txt 파일 저장</button>
 				</div>
 			</div>
 		</div>
@@ -74,6 +116,8 @@
 	document.addEventListener('DOMContentLoaded', function () {
 		var app = document.getElementById('daDevicesApp');
 		if (!app) return;
+
+		var lastCodes = [];
 
 		app.addEventListener('click', function (e) {
 			var approveBtn = e.target.closest('[data-act-approve]');
@@ -95,6 +139,19 @@
 			if (denyBtn) {
 				window.Rhymix.ajax('deviceauth.procDeviceauthDeny', {
 					request_srl: denyBtn.getAttribute('data-act-deny')
+				}, function (ret) {
+					if (ret && ret.error && ret.error !== 0) { alert(ret.message); return; }
+					window.location.reload();
+				});
+				return;
+			}
+
+			var transferBtn = e.target.closest('[data-act-transfer]');
+			if (transferBtn) {
+				var dname = transferBtn.getAttribute('data-dev-name') || '이 기기';
+				if (!confirm(dname + '을(를) 새 대표 기기로 지정할까요?')) return;
+				window.Rhymix.ajax('deviceauth.procDeviceauthTransferPrimary', {
+					device_srl: transferBtn.getAttribute('data-act-transfer')
 				}, function (ret) {
 					if (ret && ret.error && ret.error !== 0) { alert(ret.message); return; }
 					window.location.reload();
@@ -130,8 +187,67 @@
 					if (ret && ret.error && ret.error !== 0) { alert(ret.message); return; }
 					window.location.reload();
 				});
+				return;
 			}
 		});
+
+		var genBtn = document.getElementById('daGenRecoveryBtn');
+		var recResult = document.getElementById('daRecResult');
+		var recGrid = document.getElementById('daRecGrid');
+		var recCountEl = document.getElementById('daRecCount');
+		var copyBtn = document.getElementById('daCopyRecBtn');
+		var dlBtn = document.getElementById('daDownloadRecBtn');
+
+		if (genBtn) {
+			genBtn.addEventListener('click', function () {
+				var curCnt = parseInt(recCountEl ? recCountEl.textContent : '0', 10) || 0;
+				if (curCnt > 0 && !confirm('새 복구 코드를 발급하면 기존 미사용 복구 코드는 모두 무효화됩니다. 계속할까요?')) {
+					return;
+				}
+				genBtn.disabled = true;
+				window.Rhymix.ajax('deviceauth.procDeviceauthGenerateRecoveryCodes', {}, function (ret) {
+					genBtn.disabled = false;
+					if (ret && ret.error && ret.error !== 0) { alert(ret.message); return; }
+					lastCodes = (ret && Array.isArray(ret.codes)) ? ret.codes : [];
+					if (recCountEl) recCountEl.textContent = String(lastCodes.length);
+					if (recGrid) {
+						recGrid.innerHTML = lastCodes.map(function (c) {
+							return '<code class="da-recovery-code">' + c + '</code>';
+						}).join('');
+					}
+					if (recResult) recResult.hidden = false;
+					genBtn.textContent = '복구 코드 재발급';
+				});
+			});
+		}
+
+		if (copyBtn) {
+			copyBtn.addEventListener('click', function () {
+				if (!lastCodes.length) return;
+				var text = lastCodes.join('\n');
+				if (navigator.clipboard && navigator.clipboard.writeText) {
+					navigator.clipboard.writeText(text).then(function () {
+						copyBtn.textContent = '복사 완료!';
+						setTimeout(function () { copyBtn.textContent = '전체 복사'; }, 1600);
+					});
+				} else {
+					prompt('아래 코드를 복사해 보관하세요:', text);
+				}
+			});
+		}
+
+		if (dlBtn) {
+			dlBtn.addEventListener('click', function () {
+				if (!lastCodes.length) return;
+				var content = 'DeviceAuth 1회용 복구 코드 (각 코드는 1회만 사용 가능)\n\n' + lastCodes.join('\n') + '\n';
+				var blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+				var a = document.createElement('a');
+				a.href = URL.createObjectURL(blob);
+				a.download = 'deviceauth-recovery-codes.txt';
+				a.click();
+				setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+			});
+		}
 	});
 })();
 </script>

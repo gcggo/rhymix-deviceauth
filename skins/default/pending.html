@@ -38,6 +38,40 @@
 				<div><span>접속 IP</span><strong>{$da_req->ipaddress}</strong></div>
 			</div>
 
+			<!--// 기기 분실 시 복구 수단 -->
+			<div class="da-alt-wrap" cond="$da_status == 'pending' && ($da_allow_recovery_codes || $da_allow_email_recovery)">
+				<button type="button" class="da-alt-toggle" id="daAltToggle">기기를 분실하셨나요? 다른 방법으로 인증하기</button>
+
+				<div class="da-alt-panel" id="daAltPanel" hidden="hidden">
+					<div class="da-alt-block" cond="$da_allow_recovery_codes">
+						<h3 class="da-alt-title">1회용 복구 코드로 인증</h3>
+						<!--@if($da_has_recovery_codes)-->
+							<p class="da-alt-desc">미리 저장해 둔 8자리 복구 코드(예: <code>ABCD-EFGH</code>)를 입력하면 이 기기가 새 대표 기기로 등록됩니다.</p>
+							<div class="da-input-row">
+								<input type="text" id="daRecCodeInput" class="da-input" placeholder="XXXX-XXXX" maxlength="16" autocomplete="off" />
+								<button type="button" class="da-btn da-btn-primary da-btn-sm" id="daRecCodeSubmit">인증하기</button>
+							</div>
+							<div class="da-msg" id="daRecMsg" hidden="hidden"></div>
+						<!--@else-->
+							<p class="da-alt-desc">이 계정에 발급된 미사용 복구 코드가 없습니다.</p>
+						<!--@end-->
+					</div>
+
+					<div class="da-alt-block" cond="$da_allow_email_recovery">
+						<h3 class="da-alt-title">등록된 이메일로 인증</h3>
+						<p class="da-alt-desc">계정에 등록된 이메일(<strong>{$da_masked_email}</strong>)로 6자리 1회용 코드를 발송합니다.</p>
+						<div class="da-input-row" style="margin-bottom:8px">
+							<button type="button" class="da-btn da-btn-ghost da-btn-sm" id="daSendEmailBtn" style="width:100%">이메일 인증 코드 발송</button>
+						</div>
+						<div class="da-input-row" id="daEmailVerifyRow" hidden="hidden">
+							<input type="text" id="daEmailCodeInput" class="da-input" placeholder="6자리 숫자 입력" maxlength="8" inputmode="numeric" autocomplete="one-time-code" />
+							<button type="button" class="da-btn da-btn-primary da-btn-sm" id="daEmailCodeSubmit">확인</button>
+						</div>
+						<div class="da-msg" id="daEmailMsg" hidden="hidden"></div>
+					</div>
+				</div>
+			</div>
+
 			<div class="da-actions">
 				<a href="{getUrl('', 'act', 'dispMemberLoginForm')}" class="da-btn da-btn-ghost">로그인 취소</a>
 			</div>
@@ -96,6 +130,84 @@
 			if (remaining <= 0 && !done && status === 'pending') {
 				showFinal(true, '인증 시간이 만료되었습니다', '5분 내에 승인되지 않아 요청이 만료되었습니다. 다시 로그인해 주세요.');
 			}
+		}
+
+		var altToggle = document.getElementById('daAltToggle');
+		var altPanel = document.getElementById('daAltPanel');
+		if (altToggle && altPanel) {
+			altToggle.addEventListener('click', function () { altPanel.hidden = !altPanel.hidden; });
+		}
+
+		function setMsg(el, text, isErr) {
+			if (!el) return;
+			el.textContent = text;
+			el.className = 'da-msg ' + (isErr ? 'is-err' : 'is-ok');
+			el.hidden = false;
+		}
+
+		var recInput = document.getElementById('daRecCodeInput');
+		var recBtn = document.getElementById('daRecCodeSubmit');
+		var recMsg = document.getElementById('daRecMsg');
+		if (recBtn && recInput) {
+			var submitRec = function () {
+				var code = recInput.value.trim();
+				if (!code) { setMsg(recMsg, '복구 코드를 입력해 주세요.', true); return; }
+				recBtn.disabled = true;
+				window.Rhymix.ajax('deviceauth.procDeviceauthVerifyRecoveryCode', { recovery_code: code }, function (ret) {
+					if (ret && ret.error && ret.error !== 0) {
+						recBtn.disabled = false;
+						setMsg(recMsg, ret.message || '복구 코드 인증에 실패했습니다.', true);
+						return;
+					}
+					done = true;
+					setMsg(recMsg, '복구 코드가 확인되었습니다! 로그인하는 중...', false);
+					window.location.href = (ret && ret.redirect_url) ? ret.redirect_url : '/';
+				});
+			};
+			recBtn.addEventListener('click', submitRec);
+			recInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); submitRec(); } });
+		}
+
+		var sendEmailBtn = document.getElementById('daSendEmailBtn');
+		var emailVerifyRow = document.getElementById('daEmailVerifyRow');
+		var emailInput = document.getElementById('daEmailCodeInput');
+		var emailBtn = document.getElementById('daEmailCodeSubmit');
+		var emailMsg = document.getElementById('daEmailMsg');
+		if (sendEmailBtn) {
+			sendEmailBtn.addEventListener('click', function () {
+				sendEmailBtn.disabled = true;
+				sendEmailBtn.textContent = '발송 중...';
+				window.Rhymix.ajax('deviceauth.procDeviceauthSendEmailCode', {}, function (ret) {
+					sendEmailBtn.disabled = false;
+					sendEmailBtn.textContent = '이메일 인증 코드 재발송';
+					if (ret && ret.error && ret.error !== 0) {
+						setMsg(emailMsg, ret.message || '이메일 발송에 실패했습니다.', true);
+						return;
+					}
+					setMsg(emailMsg, ret.message || '인증 코드를 발송했습니다.', false);
+					if (emailVerifyRow) emailVerifyRow.hidden = false;
+					if (emailInput) emailInput.focus();
+				});
+			});
+		}
+		if (emailBtn && emailInput) {
+			var submitEmail = function () {
+				var code = emailInput.value.trim();
+				if (!code) { setMsg(emailMsg, '이메일로 받은 6자리 코드를 입력해 주세요.', true); return; }
+				emailBtn.disabled = true;
+				window.Rhymix.ajax('deviceauth.procDeviceauthVerifyEmailCode', { email_code: code }, function (ret) {
+					if (ret && ret.error && ret.error !== 0) {
+						emailBtn.disabled = false;
+						setMsg(emailMsg, ret.message || '인증 코드가 올바르지 않습니다.', true);
+						return;
+					}
+					done = true;
+					setMsg(emailMsg, '이메일 인증 완료! 로그인하는 중...', false);
+					window.location.href = (ret && ret.redirect_url) ? ret.redirect_url : '/';
+				});
+			};
+			emailBtn.addEventListener('click', submitEmail);
+			emailInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); submitEmail(); } });
 		}
 
 		if (status === 'approved') {

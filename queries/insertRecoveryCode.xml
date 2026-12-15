@@ -1,0 +1,10 @@
+<query id="insertRecoveryCode" action="insert">
+	<tables><table name="deviceauth_recovery_codes" /></tables>
+	<columns>
+		<column name="code_srl" var="code_srl" notnull="notnull" />
+		<column name="member_srl" var="member_srl" notnull="notnull" />
+		<column name="code_hash" var="code_hash" notnull="notnull" />
+		<column name="is_used" var="is_used" default="N" />
+		<column name="regdate" default="curdate()" />
+	</columns>
+</query>

@@ -1,0 +1,10 @@
+<query id="markRecoveryCodeUsed" action="update">
+	<tables><table name="deviceauth_recovery_codes" /></tables>
+	<columns>
+		<column name="is_used" default="Y" />
+		<column name="used_date" default="curdate()" />
+	</columns>
+	<conditions>
+		<condition operation="equal" column="code_srl" var="code_srl" notnull="notnull" />
+	</conditions>
+</query>

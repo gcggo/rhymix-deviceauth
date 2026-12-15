@@ -20,7 +20,21 @@ class DeviceauthModel extends Deviceauth
 		return '/files/cache/deviceauth/s_' . $key . '.json';
 	}
 
-	public function syncStatusFlag(int $member_srl): string
+	public function getStatusVersion(int $member_srl): int
+	{
+		$path = self::getStatusFlagPath($member_srl);
+		if (file_exists($path))
+		{
+			$data = json_decode((string)@file_get_contents($path), true);
+			if (is_array($data) && !empty($data['v']))
+			{
+				return (int)$data['v'];
+			}
+		}
+		return 1;
+	}
+
+	public function syncStatusFlag(int $member_srl, bool $bump_version = false): string
 	{
 		$dir = \RX_BASEDIR . 'files/cache/deviceauth';
 		if (!is_dir($dir))
@@ -38,7 +52,12 @@ class DeviceauthModel extends Deviceauth
 			}
 		}
 		$path = self::getStatusFlagPath($member_srl);
-		@file_put_contents($path, json_encode(['p' => $max_exp]), LOCK_EX);
+		$ver = $this->getStatusVersion($member_srl);
+		if ($bump_version || $ver <= 1)
+		{
+			$ver = max(time(), $ver + 1);
+		}
+		@file_put_contents($path, json_encode(['p' => $max_exp, 'v' => $ver]), LOCK_EX);
 		return self::getStatusFlagUrl($member_srl);
 	}
 
@@ -47,7 +66,7 @@ class DeviceauthModel extends Deviceauth
 		$path = self::getStatusFlagPath($member_srl);
 		if (!file_exists($path))
 		{
-			return $this->syncStatusFlag($member_srl);
+			return $this->syncStatusFlag($member_srl, false);
 		}
 		return self::getStatusFlagUrl($member_srl);
 	}
@@ -79,6 +98,25 @@ class DeviceauthModel extends Deviceauth
 	public static function hashToken(string $raw): string
 	{
 		return hash('sha256', $raw);
+	}
+
+	public static function hashRecoveryCode(int $member_srl, string $raw): string
+	{
+		$normalized = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $raw));
+		$salt = (string)(config('crypto.authentication_key') ?: __DIR__);
+		return hash('sha256', 'da_rec:' . $member_srl . ':' . $normalized . ':' . $salt);
+	}
+
+	public static function maskEmail(string $email): string
+	{
+		$parts = explode('@', $email, 2);
+		if (count($parts) !== 2)
+		{
+			return '***';
+		}
+		$local = $parts[0];
+		$keep = min(2, max(1, strlen($local) - 1));
+		return substr($local, 0, $keep) . str_repeat('*', max(3, strlen($local) - $keep)) . '@' . $parts[1];
 	}
 
 	public static function setSecureCookie(string $name, string $value, int $ttl): void
@@ -120,28 +158,81 @@ class DeviceauthModel extends Deviceauth
 		return $out->toBool() && !empty($out->data) ? $out->data : [];
 	}
 
-	public function getCurrentTrustedDevice(int $member_srl): ?object
+	public function getDeviceBySrl(int $member_srl, int $device_srl): ?object
+	{
+		self::ensureTables();
+		$args = new stdClass();
+		$args->member_srl = $member_srl;
+		$args->device_srl = $device_srl;
+		$out = executeQuery('deviceauth.getDeviceBySrl', $args);
+		return ($out->toBool() && !empty($out->data->device_srl)) ? $out->data : null;
+	}
+
+	public function getCurrentTrustedDevice(int $member_srl, bool $allow_session_cache = false): ?object
 	{
 		$raw = self::getRawDeviceToken();
 		if ($raw === '' || strlen($raw) < 32)
 		{
+			unset($_SESSION['rx_da_trusted_cache']);
 			return null;
 		}
+		$token_hash = self::hashToken($raw);
+
+		if ($allow_session_cache && isset($_SESSION['rx_da_trusted_cache']) && is_array($_SESSION['rx_da_trusted_cache']))
+		{
+			$ver = $this->getStatusVersion($member_srl);
+			$cache = $_SESSION['rx_da_trusted_cache'];
+			if (
+				$ver > 1
+				&& (int)($cache['m'] ?? 0) === $member_srl
+				&& hash_equals((string)($cache['h'] ?? ''), $token_hash)
+				&& (int)($cache['v'] ?? 0) === $ver
+				&& !empty($cache['device_srl'])
+			)
+			{
+				return (object)[
+					'device_srl' => (int)$cache['device_srl'],
+					'member_srl' => $member_srl,
+					'is_primary' => (string)($cache['is_primary'] ?? 'N'),
+				];
+			}
+		}
+
 		self::ensureTables();
 		$args = new stdClass();
 		$args->member_srl = $member_srl;
-		$args->token_hash = self::hashToken($raw);
+		$args->token_hash = $token_hash;
 		$out = executeQuery('deviceauth.getDeviceByToken', $args);
 		if ($out->toBool() && !empty($out->data->device_srl))
 		{
+			$this->ensureStatusFlagFile($member_srl);
+			$ver = $this->getStatusVersion($member_srl);
+			if ($ver > 1)
+			{
+				$_SESSION['rx_da_trusted_cache'] = [
+					'm' => $member_srl,
+					'h' => $token_hash,
+					'v' => $ver,
+					'device_srl' => (int)$out->data->device_srl,
+					'is_primary' => (string)$out->data->is_primary,
+				];
+			}
 			return $out->data;
 		}
+		unset($_SESSION['rx_da_trusted_cache']);
 		return null;
 	}
 
 	public function registerCurrentDevice(int $member_srl, bool $is_primary = false): object
 	{
 		self::ensureTables();
+		if ($is_primary)
+		{
+			$clr = new stdClass();
+			$clr->member_srl = $member_srl;
+			executeQuery('deviceauth.clearPrimaryByMember', $clr);
+		}
+
 		$raw = bin2hex(random_bytes(32));
 		$ua = mb_substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 240, 'UTF-8');
 		$ip = defined('RX_CLIENT_IP') ? \RX_CLIENT_IP : (string)($_SERVER['REMOTE_ADDR'] ?? '');
@@ -157,7 +248,46 @@ class DeviceauthModel extends Deviceauth
 		executeQuery('deviceauth.insertDevice', $ins);
 
 		self::setSecureCookie(self::DEVICE_COOKIE, $raw, 86400 * 365);
+		$this->syncStatusFlag($member_srl, true);
 		return $ins;
+	}
+
+	public function promotePrimaryDevice(int $member_srl, int $device_srl): bool
+	{
+		$target = $this->getDeviceBySrl($member_srl, $device_srl);
+		if (!$target)
+		{
+			return false;
+		}
+		$clr = new stdClass();
+		$clr->member_srl = $member_srl;
+		executeQuery('deviceauth.clearPrimaryByMember', $clr);
+
+		$upd = new stdClass();
+		$upd->member_srl = $member_srl;
+		$upd->device_srl = $device_srl;
+		$upd->is_primary = 'Y';
+		executeQuery('deviceauth.updateDevicePrimary', $upd);
+		$this->syncStatusFlag($member_srl, true);
+		return true;
+	}
+
+	public function ensurePrimaryExists(int $member_srl): void
+	{
+		$devices = $this->getMemberDevices($member_srl);
+		if (empty($devices))
+		{
+			return;
+		}
+		foreach ($devices as $d)
+		{
+			if ($d->is_primary === 'Y')
+			{
+				return;
+			}
+		}
+		// Promote the first (most recent / oldest) remaining trusted device to primary
+		$this->promotePrimaryDevice($member_srl, (int)$devices[0]->device_srl);
 	}
 
 	public function touchDevice(int $device_srl): void
@@ -167,6 +297,69 @@ class DeviceauthModel extends Deviceauth
 		$upd->ipaddress = defined('RX_CLIENT_IP') ? \RX_CLIENT_IP : (string)($_SERVER['REMOTE_ADDR'] ?? '');
 		$upd->user_agent = mb_substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 240, 'UTF-8');
 		executeQuery('deviceauth.updateDeviceSeen', $upd);
+	}
+
+	public function generateRecoveryCodes(int $member_srl, int $count = 8): array
+	{
+		self::ensureTables();
+		$del = new stdClass();
+		$del->member_srl = $member_srl;
+		executeQuery('deviceauth.deleteRecoveryCodesByMember', $del);
+
+		$alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+		$max_idx = strlen($alphabet) - 1;
+		$plain_codes = [];
+
+		for ($i = 0; $i < $count; $i++)
+		{
+			$raw = '';
+			for ($j = 0; $j < 8; $j++)
+			{
+				$raw .= $alphabet[random_int(0, $max_idx)];
+			}
+			$formatted = substr($raw, 0, 4) . '-' . substr($raw, 4, 4);
+			$plain_codes[] = $formatted;
+
+			$ins = new stdClass();
+			$ins->code_srl = getNextSequence();
+			$ins->member_srl = $member_srl;
+			$ins->code_hash = self::hashRecoveryCode($member_srl, $raw);
+			$ins->is_used = 'N';
+			executeQuery('deviceauth.insertRecoveryCode', $ins);
+		}
+
+		return $plain_codes;
+	}
+
+	public function countUnusedRecoveryCodes(int $member_srl): int
+	{
+		self::ensureTables();
+		$args = new stdClass();
+		$args->member_srl = $member_srl;
+		$out = executeQueryArray('deviceauth.getRecoveryCodesByMember', $args);
+		return ($out->toBool() && !empty($out->data)) ? count($out->data) : 0;
+	}
+
+	public function consumeRecoveryCode(int $member_srl, string $input): bool
+	{
+		$normalized = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $input));
+		if (strlen($normalized) < 8)
+		{
+			return false;
+		}
+		self::ensureTables();
+		$args = new stdClass();
+		$args->member_srl = $member_srl;
+		$args->code_hash = self::hashRecoveryCode($member_srl, $normalized);
+		$out = executeQuery('deviceauth.getUnusedRecoveryCodeByHash', $args);
+		if (!$out->toBool() || empty($out->data->code_srl))
+		{
+			return false;
+		}
+		$upd = new stdClass();
+		$upd->code_srl = (int)$out->data->code_srl;
+		executeQuery('deviceauth.markRecoveryCodeUsed', $upd);
+		return true;
 	}
 
 	public function createPendingRequest(int $member_srl, bool $keep_signed, string $return_url): object
@@ -194,7 +387,7 @@ class DeviceauthModel extends Deviceauth
 		executeQuery('deviceauth.insertRequest', $ins);
 
 		self::setSecureCookie(self::PENDING_COOKIE, $raw, self::REQUEST_TTL + 60);
-		$this->syncStatusFlag($member_srl);
+		$this->syncStatusFlag($member_srl, false);
 		return $ins;
 	}
 

@@ -1,0 +1,9 @@
+<query id="clearPrimaryByMember" action="update">
+	<tables><table name="deviceauth_devices" /></tables>
+	<columns>
+		<column name="is_primary" default="N" />
+	</columns>
+	<conditions>
+		<condition operation="equal" column="member_srl" var="member_srl" notnull="notnull" />
+	</conditions>
+</query>

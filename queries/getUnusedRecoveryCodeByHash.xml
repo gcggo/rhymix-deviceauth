@@ -1,0 +1,9 @@
+<query id="getUnusedRecoveryCodeByHash" action="select">
+	<tables><table name="deviceauth_recovery_codes" /></tables>
+	<columns><column name="*" /></columns>
+	<conditions>
+		<condition operation="equal" column="member_srl" var="member_srl" notnull="notnull" />
+		<condition operation="equal" column="code_hash" var="code_hash" notnull="notnull" pipe="and" />
+		<condition operation="equal" column="is_used" default="N" pipe="and" />
+	</conditions>
+</query>

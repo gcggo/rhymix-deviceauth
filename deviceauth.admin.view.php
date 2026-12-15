@@ -101,12 +101,12 @@ class DeviceauthAdminView extends Deviceauth
 			});
 		}
 
-		$oModuleModel = getModel('module');
-		$config = $oModuleModel ? $oModuleModel->getModuleConfig('deviceauth') : null;
+		$cfg = self::getConfig();
 		$skin_dirs = array_map('basename', glob(__DIR__ . '/skins/*', GLOB_ONLYDIR) ?: []);
 
 		Context::set('da_skins', $skin_dirs ?: ['default']);
-		Context::set('da_skin', (is_object($config) && !empty($config->skin) && $config->skin !== 'auto') ? (string)$config->skin : 'default');
+		Context::set('da_skin', ($cfg->skin && $cfg->skin !== 'auto') ? $cfg->skin : 'default');
+		Context::set('da_cfg', $cfg);
 		Context::set('da_all_members', array_values($all_members));
 		Context::set('da_member_groups', array_values($grouped));
 		Context::set('da_total_devices', count($list));

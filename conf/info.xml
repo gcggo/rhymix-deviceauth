@@ -4,7 +4,7 @@
 	<title xml:lang="en">Device Auth</title>
 	<description xml:lang="ko">첫 로그인 기기를 신뢰 기기로 자동 등록하고, 미등록 기기 로그인 시 기존 신뢰 기기에서 승인(신뢰 기기 등록 또는 1회 허용) 후 로그인하도록 보호하는 모듈입니다.</description>
 	<description xml:lang="en">Registers the first login device as trusted and requires approval from an existing trusted device before allowing login on unregistered devices.</description>
-	<version>1.0.0</version>
+	<version>1.1.0</version>
 	<date>2026-12-15</date>
 	<category>member</category>
 	<homepage>https://github.com/gcggo/rhymix-deviceauth</homepage>
